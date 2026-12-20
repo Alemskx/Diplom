@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FightFlow — Вход и регистрация</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 420px; margin: 40px auto; padding: 0 16px; }
+    form { display: flex; flex-direction: column; gap: 10px; margin-bottom: 24px; }
+    input, button { padding: 10px; font-size: 15px; }
+    button { cursor: pointer; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .hidden { display: none; }
+    #status { margin-top: 12px; font-weight: 500; }
+  </style>
+</head>
+<body>
+  <h1>FightFlow</h1>
+
+  <div class="tabs">
+    <button type="button" id="showLogin">Вход</button>
+    <button type="button" id="showRegister">Регистрация</button>
+  </div>
+
+  <form id="loginForm">
+    <input type="email" id="loginEmail" placeholder="Email" required />
+    <input type="password" id="loginPassword" placeholder="Пароль" required />
+    <button type="submit">Войти</button>
+  </form>
+
+  <form id="registerForm" class="hidden">
+    <input type="text" id="regLastName" placeholder="Фамилия" required />
+    <input type="text" id="regFirstName" placeholder="Имя" required />
+    <input type="email" id="regEmail" placeholder="Email" required />
+    <input type="text" id="regPhone" placeholder="Телефон (необязательно)" />
+    <input type="password" id="regPassword" placeholder="Пароль" required />
+    <button type="submit">Зарегистрироваться</button>
+  </form>
+
+  <p id="status"></p>
+
+  <script>
+    const loginForm = document.getElementById('loginForm');
+    const registerForm = document.getElementById('registerForm');
+    const statusEl = document.getElementById('status');
+
+    document.getElementById('showLogin').onclick = () => {
+      loginForm.classList.remove('hidden');
+      registerForm.classList.add('hidden');
+      statusEl.textContent = '';
+    };
+
+    document.getElementById('showRegister').onclick = () => {
+      registerForm.classList.remove('hidden');
+      loginForm.classList.add('hidden');
+      statusEl.textContent = '';
+    };
+
+    registerForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      statusEl.textContent = '';
+
+      const res = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          last_name: document.getElementById('regLastName').value,
+          first_name: document.getElementById('regFirstName').value,
+          email: document.getElementById('regEmail').value,
+          phone: document.getElementById('regPhone').value,
+          password: document.getElementById('regPassword').value,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        statusEl.textContent = data.error || 'Ошибка регистрации';
+        return;
+      }
+
+      statusEl.textContent = `Аккаунт создан для ${data.user.first_name}! Теперь войди.`;
+      document.getElementById('showLogin').click();
+      document.getElementById('loginEmail').value = data.user.email;
+    });
+
+    loginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      statusEl.textContent = '';
+
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: document.getElementById('loginEmail').value,
+          password: document.getElementById('loginPassword').value,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        statusEl.textContent = data.error || 'Ошибка входа';
+        return;
+      }
+
+      localStorage.setItem('token', data.token);
+      localStorage.setItem('user', JSON.stringify(data.user));
+      window.location.href = '/dashboard.html';
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FightFlow — Личный кабинет</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 920px;
+      margin: 32px auto;
+      padding: 0 16px;
+      color: #111;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #ddd;
+      padding-bottom: 12px;
+    }
+    nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 16px;
+    }
+    button {
+      padding: 8px 14px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .card {
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      padding: 16px;
+      margin-top: 16px;
+    }
+    .hidden {
+      display: none;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 8px;
+    }
+    th, td {
+      border: 1px solid #e2e2e2;
+      padding: 8px 10px;
+      text-align: left;
+    }
+    th {
+      background: #f6f6f6;
+    }
+    #notice {
+      margin-top: 12px;
+      font-weight: 500;
+      min-height: 20px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>FightFlow</h1>
+    <button type="button" id="logoutBtn">Выйти</button>
+  </header>
+
+  <nav>
+    <button type="button" data-tab="profile">Профиль</button>
+    <button type="button" data-tab="schedule">Расписание</button>
+    <button type="button" data-tab="sessions">Мои записи</button>
+  </nav>
+
+  <p id="notice"></p>
+
+  <section class="card" id="tab-profile">
+    <p>Загрузка профиля...</p>
+  </section>
+
+  <section class="card hidden" id="tab-schedule">
+    <h2>Расписание тренировок</h2>
+    <div id="scheduleList">Загрузка...</div>
+  </section>
+
+  <section class="card hidden" id="tab-sessions">
+    <h2>Мои записи</h2>
+    <div id="sessionsList">Загрузка...</div>
+  </section>
+
+  <script>
+    const token = localStorage.getItem('token');
+    if (!token) {
+      window.location.href = '/';
+    }
+
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    };
+
+    const DAYS = {
+      1: 'Пн',
+      2: 'Вт',
+      3: 'Ср',
+      4: 'Чт',
+      5: 'Пт',
+      6: 'Сб',
+      7: 'Вс',
+      0: 'Вс',
+    };
+
+    const noticeEl = document.getElementById('notice');
+
+    function switchTab(name) {
+      for (const tab of ['profile', 'schedule', 'sessions']) {
+        document.getElementById(`tab-${tab}`).classList.toggle('hidden', tab !== name);
+      }
+      noticeEl.textContent = '';
+      if (name === 'profile') loadProfile();
+      if (name === 'schedule') loadSchedules();
+      if (name === 'sessions') loadMySessions();
+    }
+
+    document.querySelectorAll('nav button[data-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    async function loadProfile() {
+      const res = await fetch('/api/auth/me', { headers });
+      if (!res.ok) {
+        localStorage.clear();
+        window.location.href = '/';
+        return;
+      }
+
+      const { user } = await res.json();
+      const el = document.getElementById('tab-profile');
+      el.textContent = '';
+
+      const title = document.createElement('h2');
+      title.textContent = `${user.last_name} ${user.first_name}${user.middle_name ? ' ' + user.middle_name : ''}`;
+      el.appendChild(title);
+
+      const rows = [
+        ['Роль', user.role],
+        ['Email', user.email],
+        ['Телефон', user.phone || 'Не указан'],
+        ['Ранг', user.current_rank || 'Не указан'],
+        ['Опыт (XP)', String(user.xp_points ?? 0)],
+      ];
+
+      for (const [label, value] of rows) {
+        const p = document.createElement('p');
+        const strong = document.createElement('strong');
+        strong.textContent = `${label}: `;
+        p.appendChild(strong);
+        p.appendChild(document.createTextNode(value));
+        el.appendChild(p);
+      }
+    }
+
+    async function loadSchedules() {
+      const container = document.getElementById('scheduleList');
+      container.textContent = 'Загрузка...';
+
+      const res = await fetch('/api/schedules', { headers });
+      const data = await res.json();
+      if (!res.ok) {
+        container.textContent = data.error || 'Ошибка загрузки расписания';
+        return;
+      }
+
+      if (!data.schedules || !data.schedules.length) {
+        container.textContent = 'Занятий пока нет.';
+        return;
+      }
+
+      const table = document.createElement('table');
+      table.innerHTML = `
+        <thead>
+          <tr>
+            <th>Время</th>
+            <th>Направление / группа</th>
+            <th>Зал</th>
+            <th>Тренер</th>
+            <th>Места</th>
+            <th>Действие</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      `;
+      const tbody = table.querySelector('tbody');
+
+      for (const s of data.schedules) {
+        const tr = document.createElement('tr');
+        const day = DAYS[s.day_of_week] || s.day_of_week;
+        const time = String(s.start_time || '').slice(0, 5);
+        const booked = Number(s.booked_count || 0);
+        const max = s.hall_capacity || '—';
+
+        const cells = [
+          `${day}, ${time} (${s.duration_minutes || 60} мин)`,
+          `${s.martial_art || '—'}${s.group_name ? ` — ${s.group_name}` : ''}`,
+          s.hall_name || '—',
+          s.trainer_name || '—',
+          `${booked} / ${max}`,
+        ];
+
+        for (const text of cells) {
+          const td = document.createElement('td');
+          td.textContent = text;
+          tr.appendChild(td);
+        }
+
+        const actionTd = document.createElement('td');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = 'Записаться';
+        btn.addEventListener('click', () => book(s.schedule_id));
+        actionTd.appendChild(btn);
+        tr.appendChild(actionTd);
+
+        tbody.appendChild(tr);
+      }
+
+      container.textContent = '';
+      container.appendChild(table);
+    }
+
+    async function book(scheduleId) {
+      noticeEl.textContent = '';
+      const res = await fetch('/api/schedules/book', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ schedule_id: scheduleId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        noticeEl.textContent = data.error || 'Не удалось записаться';
+        return;
+      }
+      noticeEl.textContent = data.message || 'Запись оформлена.';
+      loadSchedules();
+    }
+
+    async function loadMySessions() {
+      const container = document.getElementById('sessionsList');
+      container.textContent = 'Загрузка...';
+
+      const res = await fetch('/api/schedules/my', { headers });
+      const data = await res.json();
+      if (!res.ok) {
+        container.textContent = data.error || 'Ошибка загрузки записей';
+        return;
+      }
+
+      if (!data.sessions || !data.sessions.length) {
+        container.textContent = 'У вас пока нет записей.';
+        return;
+      }
+
+      const table = document.createElement('table');
+      table.innerHTML = `
+        <thead>
+          <tr>
+            <th>Дата и время</th>
+            <th>Направление / группа</th>
+            <th>Зал</th>
+            <th>Отметка</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      `;
+      const tbody = table.querySelector('tbody');
+
+      for (const s of data.sessions) {
+        const tr = document.createElement('tr');
+        const dateStr = s.session_date
+          ? new Date(s.session_date).toLocaleDateString('ru-RU')
+          : '—';
+        const timeStr = String(s.start_time || '').slice(0, 5);
+
+        const cells = [
+          `${dateStr} ${timeStr}`.trim(),
+          `${s.martial_art || '—'}${s.group_name ? ` — ${s.group_name}` : ''}`,
+          s.hall_name || '—',
+          s.check_in_method || 'web',
+        ];
+
+        for (const text of cells) {
+          const td = document.createElement('td');
+          td.textContent = text;
+          tr.appendChild(td);
+        }
+
+        tbody.appendChild(tr);
+      }
+
+      container.textContent = '';
+      container.appendChild(table);
+    }
+
+    document.getElementById('logoutBtn').addEventListener('click', () => {
+      localStorage.clear();
+      window.location.href = '/';
+    });
+
+    loadProfile();
+  </script>
+</body>
+</html>
