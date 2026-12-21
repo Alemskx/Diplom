@@ -7,6 +7,7 @@ const pool = require('./src/config/db');
 const authRoutes = require('./src/routes/authRoutes');
 const scheduleRoutes = require('./src/routes/scheduleRoutes');
 const membershipRoutes = require('./src/routes/membershipRoutes');
+const trainerRoutes = require('./src/routes/trainerRoutes');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -40,6 +41,7 @@ app.get('/api/health', async (req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/schedules', scheduleRoutes);
 app.use('/api/memberships', membershipRoutes);
+app.use('/api/trainer', trainerRoutes);
 
 app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, '../client/index.html'));

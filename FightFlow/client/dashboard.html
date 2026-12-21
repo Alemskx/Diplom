@@ -43,7 +43,7 @@
       color: #cbd5e1;
     }
 
-    button, select {
+    button, select, input {
       border-radius: 8px;
       font-size: 14px;
     }
@@ -60,8 +60,13 @@
       opacity: 0.92;
     }
 
-    select {
-      background: #1e293b;
+    button:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    select, input[type="number"], input[type="text"], input[type="date"] {
+      background: #0f172a;
       color: #f8fafc;
       border: 1px solid #334155;
       padding: 8px 12px;
@@ -83,7 +88,7 @@
     }
 
     main {
-      max-width: 1100px;
+      max-width: 1140px;
       margin: 24px auto;
       padding: 0 20px 40px;
     }
@@ -195,13 +200,16 @@
       color: #fecaca;
     }
 
+    .table-wrap {
+      overflow-x: auto;
+      border-radius: 12px;
+      border: 1px solid #334155;
+    }
+
     table {
       width: 100%;
       border-collapse: collapse;
       background: #1e293b;
-      border-radius: 12px;
-      overflow: hidden;
-      border: 1px solid #334155;
     }
 
     th, td {
@@ -209,6 +217,7 @@
       padding: 12px 14px;
       border-bottom: 1px solid #334155;
       font-size: 14px;
+      vertical-align: middle;
     }
 
     th {
@@ -219,6 +228,11 @@
 
     tr:last-child td {
       border-bottom: none;
+    }
+
+    tr.row-dirty {
+      outline: 1px solid #f59e0b;
+      background: rgba(245, 158, 11, 0.08);
     }
 
     .empty {
@@ -243,6 +257,9 @@
       <button class="tab-btn active" data-tab="schedules">Расписание</button>
       <button class="tab-btn" data-tab="my-sessions">Мои записи</button>
       <button class="tab-btn" data-tab="membership">Абонемент</button>
+      <button class="tab-btn" id="trainer-tab-btn" data-tab="trainer" style="display: none;">
+        Кабинет тренера
+      </button>
     </div>
 
     <section id="tab-schedules" class="tab-panel active">
@@ -293,6 +310,27 @@
         <p class="empty">Загрузка...</p>
       </div>
     </section>
+
+    <section id="tab-trainer" class="tab-panel">
+      <div class="toolbar" style="justify-content: space-between;">
+        <h2 style="margin-bottom: 0;">Кабинет тренера</h2>
+        <div class="toolbar" style="margin-bottom: 0;">
+          <input type="date" id="trainer-date-filter" />
+          <input type="text" id="trainer-search-filter" placeholder="Поиск по ученику" />
+          <label class="meta" style="display: inline-flex; align-items: center; gap: 6px; margin: 0;">
+            <input type="checkbox" id="trainer-ungraded-only" />
+            Без оценки
+          </label>
+          <button id="trainer-reset-btn" class="btn-secondary">Сбросить</button>
+          <button id="trainer-export-csv-btn" class="btn-secondary">CSV</button>
+          <button id="refresh-trainer-btn" class="btn-secondary">Обновить</button>
+        </div>
+      </div>
+      <div id="trainer-stats" class="meta" style="margin-bottom: 12px;"></div>
+      <div id="trainer-sessions-list">
+        <p class="empty">Загрузка...</p>
+      </div>
+    </section>
   </main>
 
   <script>
@@ -318,12 +356,17 @@
     };
 
     let schedulesCache = [];
+    let currentRole = null;
+    let trainerRowsCache = [];
+    const trainerDirtyRows = new Set();
+    let trainerSearchTimer = null;
 
     function showMessage(text, type = 'success') {
       const box = document.getElementById('alert-box');
       box.textContent = text;
       box.className = `message ${type}`;
-      setTimeout(() => {
+      clearTimeout(showMessage._timer);
+      showMessage._timer = setTimeout(() => {
         box.className = 'message';
       }, 4500);
     }
@@ -347,6 +390,55 @@
         .replace(/"/g, '&quot;');
     }
 
+    function markTrainerRowDirty(sessionId, isDirty) {
+      const row = document.querySelector(`tr[data-session-id="${sessionId}"]`);
+      if (!row) return;
+      if (isDirty) {
+        trainerDirtyRows.add(sessionId);
+        row.classList.add('row-dirty');
+      } else {
+        trainerDirtyRows.delete(sessionId);
+        row.classList.remove('row-dirty');
+      }
+    }
+
+    function exportTrainerCsv() {
+      if (!trainerRowsCache.length) {
+        showMessage('Нет данных для экспорта', 'error');
+        return;
+      }
+
+      const headers = ['session_id', 'date', 'time', 'group', 'student', 'method', 'grade', 'comment'];
+      const lines = [
+        headers.join(';'),
+        ...trainerRowsCache.map((r) => {
+          const student = [r.student_last_name, r.student_first_name].filter(Boolean).join(' ')
+            || r.student_name
+            || r.student_email
+            || r.student_id;
+          const vals = [
+            r.session_id,
+            formatDate(r.session_date),
+            formatTime(r.start_time),
+            r.group_name || r.schedule_title || r.martial_art || '',
+            student,
+            r.check_in_method || '',
+            r.trainer_grade ?? '',
+            r.trainer_comment ?? ''
+          ];
+          return vals.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(';');
+        })
+      ];
+
+      const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'fightflow-trainer-sessions.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
     document.getElementById('logout-btn').addEventListener('click', () => {
       localStorage.removeItem('token');
       window.location.href = '/';
@@ -354,16 +446,21 @@
 
     document.querySelectorAll('.tab-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
+        const target = btn.dataset.tab;
+        if (target === 'trainer' && !['trainer', 'admin'].includes(currentRole)) {
+          return;
+        }
+
         document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
         document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
 
         btn.classList.add('active');
-        const target = btn.dataset.tab;
         document.getElementById(`tab-${target}`).classList.add('active');
 
         if (target === 'schedules') loadSchedules();
         if (target === 'my-sessions') loadMySessions();
         if (target === 'membership') loadMembershipTab();
+        if (target === 'trainer') loadTrainerSessions();
       });
     });
 
@@ -373,6 +470,47 @@
       document.getElementById('filter-art').value = '';
       document.getElementById('filter-day').value = '';
       renderSchedules();
+    });
+
+    document.getElementById('refresh-trainer-btn').addEventListener('click', loadTrainerSessions);
+    document.getElementById('trainer-date-filter').addEventListener('change', loadTrainerSessions);
+    document.getElementById('trainer-ungraded-only').addEventListener('change', loadTrainerSessions);
+    document.getElementById('trainer-export-csv-btn').addEventListener('click', exportTrainerCsv);
+    document.getElementById('trainer-search-filter').addEventListener('input', () => {
+      clearTimeout(trainerSearchTimer);
+      trainerSearchTimer = setTimeout(loadTrainerSessions, 250);
+    });
+    document.getElementById('trainer-reset-btn').addEventListener('click', () => {
+      document.getElementById('trainer-date-filter').value = '';
+      document.getElementById('trainer-search-filter').value = '';
+      document.getElementById('trainer-ungraded-only').checked = false;
+      loadTrainerSessions();
+    });
+
+    const trainerListEl = document.getElementById('trainer-sessions-list');
+    trainerListEl.addEventListener('input', (e) => {
+      const row = e.target.closest('tr[data-session-id]');
+      if (!row) return;
+      if (e.target.matches('.trainer-grade, .trainer-comment')) {
+        markTrainerRowDirty(Number(row.dataset.sessionId), true);
+      }
+    });
+    trainerListEl.addEventListener('change', (e) => {
+      const row = e.target.closest('tr[data-session-id]');
+      if (!row) return;
+      if (e.target.matches('.trainer-attended')) {
+        markTrainerRowDirty(Number(row.dataset.sessionId), true);
+      }
+    });
+    trainerListEl.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      if (!e.target.matches('.trainer-grade, .trainer-comment')) return;
+      e.preventDefault();
+      const row = e.target.closest('tr[data-session-id]');
+      const btn = row?.querySelector('button');
+      if (row && btn) {
+        saveTrainerGrade(Number(row.dataset.sessionId), btn);
+      }
     });
 
     async function loadProfile() {
@@ -385,8 +523,14 @@
         }
         const data = await res.json();
         const user = data.user || data;
+        currentRole = String(user.role || '').toLowerCase();
+
         const name = user.full_name || user.name || user.email || 'Пользователь';
         document.getElementById('user-display').textContent = name;
+
+        if (currentRole === 'trainer' || currentRole === 'admin') {
+          document.getElementById('trainer-tab-btn').style.display = '';
+        }
       } catch (err) {
         console.error(err);
         document.getElementById('user-display').textContent = 'Ошибка профиля';
@@ -472,17 +616,18 @@
           headers: authHeaders,
           body: JSON.stringify({
             schedule_id: scheduleId,
-            check_in_method: 'online'
+            check_in_method: 'qr'
           })
         });
         const data = await res.json();
         if (!res.ok) {
-          showMessage(data.message || 'Не удалось записаться на тренировку', 'error');
+          showMessage(data.error || data.message || 'Не удалось записаться на тренировку', 'error');
           return;
         }
         showMessage(data.message || 'Вы успешно записались на тренировку!', 'success');
         loadMySessions();
         loadSchedules();
+        loadMembershipTab();
       } catch (err) {
         console.error(err);
         showMessage('Ошибка сети при записи на тренировку', 'error');
@@ -497,12 +642,13 @@
         });
         const data = await res.json();
         if (!res.ok) {
-          showMessage(data.message || 'Не удалось отменить запись', 'error');
+          showMessage(data.message || data.error || 'Не удалось отменить запись', 'error');
           return;
         }
         showMessage(data.message || 'Запись отменена', 'success');
         loadMySessions();
         loadSchedules();
+        loadMembershipTab();
       } catch (err) {
         console.error(err);
         showMessage('Ошибка сети при отмене записи', 'error');
@@ -525,40 +671,44 @@
         }
 
         container.innerHTML = `
-          <table>
-            <thead>
-              <tr>
-                <th>Дата</th>
-                <th>Время</th>
-                <th>Группа</th>
-                <th>Зал</th>
-                <th>Отметка</th>
-                <th>Оценка</th>
-                <th>Действие</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${rows
-                .map(
-                  (r) => `
-                    <tr>
-                      <td>${formatDate(r.session_date)}</td>
-                      <td>${escapeHtml(formatTime(r.start_time))}</td>
-                      <td>${escapeHtml(r.group_name || r.martial_art || '—')}</td>
-                      <td>${escapeHtml(r.hall_name || '—')}</td>
-                      <td><span class="badge">${escapeHtml(r.check_in_method || '—')}</span></td>
-                      <td>${escapeHtml(r.trainer_grade ?? '—')}</td>
-                      <td>
-                        <button class="btn-danger" onclick="cancelSession(${Number(r.session_id)})">
-                          Отменить
-                        </button>
-                      </td>
-                    </tr>
-                  `
-                )
-                .join('')}
-            </tbody>
-          </table>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Дата</th>
+                  <th>Время</th>
+                  <th>Группа</th>
+                  <th>Зал</th>
+                  <th>Отметка</th>
+                  <th>Оценка</th>
+                  <th>Комментарий</th>
+                  <th>Действие</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows
+                  .map(
+                    (r) => `
+                      <tr>
+                        <td>${formatDate(r.session_date)}</td>
+                        <td>${escapeHtml(formatTime(r.start_time))}</td>
+                        <td>${escapeHtml(r.group_name || r.martial_art || '—')}</td>
+                        <td>${escapeHtml(r.hall_name || '—')}</td>
+                        <td><span class="badge">${escapeHtml(r.check_in_method || '—')}</span></td>
+                        <td>${escapeHtml(r.trainer_grade ?? '—')}</td>
+                        <td>${escapeHtml(r.trainer_comment || '—')}</td>
+                        <td>
+                          <button class="btn-danger" onclick="cancelSession(${Number(r.session_id)})">
+                            Отменить
+                          </button>
+                        </td>
+                      </tr>
+                    `
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
         `;
       } catch (err) {
         console.error(err);
@@ -586,7 +736,8 @@
         }
 
         const myData = await myRes.json();
-        const plansData = await plansRes.json();
+        const plansRaw = await plansRes.json();
+        const plansData = Array.isArray(plansRaw) ? plansRaw : (plansRaw.plans || []);
 
         if (!myData.active) {
           statusCard.innerHTML = '<p class="empty">Активного абонемента пока нет.</p>';
@@ -594,9 +745,9 @@
           const m = myData.active;
           const badgeClass = m.status === 'active' ? 'active' : 'expired';
           statusCard.innerHTML = `
-            <p><strong>Тариф:</strong> ${escapeHtml(m.plan_name)}</p>
+            <p><strong>Тариф:</strong> ${escapeHtml(m.plan_name || m.title || '—')}</p>
             <p class="meta"><strong>Статус:</strong> <span class="badge ${badgeClass}">${escapeHtml(m.status)}</span></p>
-            <p class="meta"><strong>Осталось занятий:</strong> ${escapeHtml(m.sessions_left ?? '—')}</p>
+            <p class="meta"><strong>Осталось занятий:</strong> ${escapeHtml(m.sessions_left ?? m.remaining_sessions ?? '—')}</p>
             <p class="meta"><strong>Период:</strong> ${formatDate(m.start_date)} — ${formatDate(m.end_date)}</p>
           `;
         }
@@ -607,11 +758,13 @@
           plansList.innerHTML = plansData
             .map((p) => {
               const id = Number(p.plan_id ?? p.id);
+              const title = p.name || p.title || 'Тариф';
+              const days = p.validity_days ?? p.duration_days ?? '—';
               return `
                 <div class="card">
-                  <h4>${escapeHtml(p.name)}</h4>
+                  <h4>${escapeHtml(title)}</h4>
                   <p style="margin-top: 8px;"><strong>Цена:</strong> ${escapeHtml(p.price)} ₽</p>
-                  <p class="meta"><strong>Срок:</strong> ${escapeHtml(p.validity_days ?? p.duration_days)} дн. · <strong>Занятий:</strong> ${escapeHtml(p.sessions_count ?? '∞')}</p>
+                  <p class="meta"><strong>Срок:</strong> ${escapeHtml(days)} дн. · <strong>Занятий:</strong> ${escapeHtml(p.sessions_count ?? '∞')}</p>
                   <select id="pay-${id}" style="margin-top: 10px; padding: 6px 8px; background: #0f172a;">
                     <option value="card">Карта</option>
                     <option value="online_gateway">Онлайн-оплата</option>
@@ -627,36 +780,39 @@
             .join('');
         }
 
-        if (!myData.history || !myData.history.length) {
+        const historyRows = Array.isArray(myData.history) ? myData.history : (myData.memberships || []);
+        if (!historyRows.length) {
           historyList.innerHTML = '<p class="empty">История абонементов пуста.</p>';
         } else {
           historyList.innerHTML = `
-            <table>
-              <thead>
-                <tr>
-                  <th>Тариф</th>
-                  <th>Статус</th>
-                  <th>Остаток</th>
-                  <th>Начало</th>
-                  <th>Окончание</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${myData.history
-                  .map(
-                    (h) => `
-                      <tr>
-                        <td>${escapeHtml(h.plan_name)}</td>
-                        <td><span class="badge ${h.status === 'active' ? 'active' : 'expired'}">${escapeHtml(h.status)}</span></td>
-                        <td>${escapeHtml(h.sessions_left ?? '—')}</td>
-                        <td>${formatDate(h.start_date)}</td>
-                        <td>${formatDate(h.end_date)}</td>
-                      </tr>
-                    `
-                  )
-                  .join('')}
-              </tbody>
-            </table>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Тариф</th>
+                    <th>Статус</th>
+                    <th>Остаток</th>
+                    <th>Начало</th>
+                    <th>Окончание</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${historyRows
+                    .map(
+                      (h) => `
+                        <tr>
+                          <td>${escapeHtml(h.plan_name || h.title || '—')}</td>
+                          <td><span class="badge ${h.status === 'active' ? 'active' : 'expired'}">${escapeHtml(h.status)}</span></td>
+                          <td>${escapeHtml(h.sessions_left ?? h.remaining_sessions ?? '—')}</td>
+                          <td>${formatDate(h.start_date)}</td>
+                          <td>${formatDate(h.end_date)}</td>
+                        </tr>
+                      `
+                    )
+                    .join('')}
+                </tbody>
+              </table>
+            </div>
           `;
         }
       } catch (err) {
@@ -682,7 +838,7 @@
         });
         const data = await res.json();
         if (!res.ok) {
-          showMessage(data.message || 'Не удалось оформить абонемент', 'error');
+          showMessage(data.message || data.error || 'Не удалось оформить абонемент', 'error');
           return;
         }
         showMessage(data.message || 'Абонемент оформлен', 'success');
@@ -693,9 +849,143 @@
       }
     }
 
-    loadProfile();
-    loadSchedules();
-    loadMySessions();
+    async function loadTrainerSessions() {
+      const container = document.getElementById('trainer-sessions-list');
+      const statsEl = document.getElementById('trainer-stats');
+      container.innerHTML = '<p class="empty">Загрузка...</p>';
+
+      const dateVal = document.getElementById('trainer-date-filter')?.value || '';
+      const searchVal = document.getElementById('trainer-search-filter')?.value.trim() || '';
+      const ungradedOnly = Boolean(document.getElementById('trainer-ungraded-only')?.checked);
+      const params = new URLSearchParams();
+      if (dateVal) params.set('date', dateVal);
+      if (searchVal) params.set('q', searchVal);
+      const url = `/api/trainer/sessions${params.toString() ? `?${params.toString()}` : ''}`;
+
+      try {
+        const res = await fetch(url, { headers: authHeaders });
+        const data = await res.json();
+
+        if (!res.ok) {
+          trainerRowsCache = [];
+          if (statsEl) statsEl.textContent = '';
+          container.innerHTML = `<p class="empty">${escapeHtml(data.error || 'Нет доступа к кабинету тренера')}</p>`;
+          return;
+        }
+
+        const rawRows = Array.isArray(data) ? data : (data.sessions || []);
+        const rows = ungradedOnly
+          ? rawRows.filter((r) => r.trainer_grade === null || r.trainer_grade === undefined || r.trainer_grade === '')
+          : rawRows;
+        trainerRowsCache = rows;
+        trainerDirtyRows.clear();
+
+        if (statsEl) {
+          const graded = rows.filter(
+            (r) => r.trainer_grade !== null && r.trainer_grade !== undefined && r.trainer_grade !== ''
+          );
+          const avg = graded.length
+            ? (graded.reduce((acc, r) => acc + Number(r.trainer_grade), 0) / graded.length).toFixed(1)
+            : '—';
+          const marked = rows.filter((r) => r.check_in_method === 'trainer_mark').length;
+          statsEl.textContent = `Записей: ${rows.length} · Отмечено тренером: ${marked} · Средняя оценка: ${avg}`;
+        }
+
+        if (!rows.length) {
+          container.innerHTML = '<p class="empty">Записей на тренировки пока нет.</p>';
+          return;
+        }
+
+        container.innerHTML = `
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Дата / Время</th>
+                  <th>Группа / Направление</th>
+                  <th>Ученик</th>
+                  <th>Отметка</th>
+                  <th>Оценка</th>
+                  <th>Комментарий</th>
+                  <th>Посетил</th>
+                  <th>Действие</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows
+                  .map((r) => {
+                    const studentName = [r.student_last_name, r.student_first_name].filter(Boolean).join(' ')
+                      || r.student_name
+                      || r.student_email
+                      || `ID ${r.student_id}`;
+                    const checked = (r.check_in_method === 'trainer_mark' || r.attended) ? 'checked' : '';
+                    return `
+                      <tr data-session-id="${Number(r.session_id)}">
+                        <td>${formatDate(r.session_date)} ${escapeHtml(formatTime(r.start_time))}</td>
+                        <td>${escapeHtml(r.group_name || r.schedule_title || r.martial_art || '—')}</td>
+                        <td>${escapeHtml(studentName)}</td>
+                        <td><span class="badge">${escapeHtml(r.check_in_method || '—')}</span></td>
+                        <td><input type="number" min="1" max="10" class="trainer-grade" value="${escapeHtml(r.trainer_grade ?? '')}" style="width: 72px;" /></td>
+                        <td><input type="text" class="trainer-comment" value="${escapeHtml(r.trainer_comment ?? '')}" placeholder="Комментарий" /></td>
+                        <td><input type="checkbox" class="trainer-attended" ${checked} /></td>
+                        <td><button class="btn-primary" onclick="saveTrainerGrade(${Number(r.session_id)}, this)">Сохранить</button></td>
+                      </tr>
+                    `;
+                  })
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+      } catch (err) {
+        console.error(err);
+        trainerRowsCache = [];
+        if (statsEl) statsEl.textContent = '';
+        container.innerHTML = '<p class="empty">Ошибка загрузки тренировок тренера.</p>';
+      }
+    }
+
+    async function saveTrainerGrade(sessionId, btn) {
+      const row = btn.closest('tr');
+      if (!row) return;
+
+      const gradeRaw = row.querySelector('.trainer-grade')?.value ?? '';
+      const commentRaw = row.querySelector('.trainer-comment')?.value ?? '';
+      const attended = Boolean(row.querySelector('.trainer-attended')?.checked);
+
+      btn.disabled = true;
+      try {
+        const res = await fetch(`/api/trainer/sessions/${sessionId}/grade`, {
+          method: 'PATCH',
+          headers: authHeaders,
+          body: JSON.stringify({
+            trainer_grade: gradeRaw === '' ? null : Number(gradeRaw),
+            trainer_comment: commentRaw,
+            attended: attended,
+            mark_attended: attended
+          })
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+          showMessage(data.error || data.message || 'Не удалось сохранить оценку', 'error');
+          return;
+        }
+        markTrainerRowDirty(sessionId, false);
+        showMessage(data.message || 'Оценка сохранена', 'success');
+        loadTrainerSessions();
+      } catch (err) {
+        console.error(err);
+        showMessage('Ошибка сети при сохранении оценки', 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    (async function init() {
+      await loadProfile();
+      await Promise.all([loadSchedules(), loadMySessions()]);
+    })();
   </script>
 </body>
 </html>

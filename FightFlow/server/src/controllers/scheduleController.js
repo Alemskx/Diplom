@@ -68,6 +68,7 @@ async function getMySessions(req, res) {
       SELECT
         ts.session_id,
         ts.schedule_id,
+        ts.membership_id,
         ts.session_date,
         ts.duration_minutes,
         ts.check_in_method,
@@ -162,6 +163,8 @@ async function bookSession(req, res) {
 }
 
 async function cancelBooking(req, res) {
+  const client = await pool.connect();
+
   try {
     const sessionId = Number(req.params.sessionId);
     if (!sessionId) {
@@ -170,21 +173,67 @@ async function cancelBooking(req, res) {
 
     const studentId = await resolveStudentId(req.user);
 
-    const deleted = await pool.query(
-      `DELETE FROM training_sessions
+    await client.query('BEGIN');
+
+    const sessionRes = await client.query(
+      `SELECT session_id, membership_id, trainer_grade
+       FROM training_sessions
        WHERE session_id = $1 AND student_id = $2
-       RETURNING session_id`,
+       FOR UPDATE`,
       [sessionId, studentId]
     );
 
-    if (!deleted.rows.length) {
+    if (!sessionRes.rows.length) {
+      await client.query('ROLLBACK');
       return res.status(404).json({ message: 'Запись не найдена' });
     }
 
-    return res.json({ message: 'Запись на тренировку отменена' });
+    const session = sessionRes.rows[0];
+
+    if (session.trainer_grade !== null && session.trainer_grade !== undefined) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ message: 'Нельзя отменить уже оценённую тренировку' });
+    }
+
+    await client.query(
+      `DELETE FROM training_sessions
+       WHERE session_id = $1 AND student_id = $2`,
+      [sessionId, studentId]
+    );
+
+    let refunded = null;
+
+    if (session.membership_id) {
+      const refundedRes = await client.query(
+        `UPDATE memberships
+         SET remaining_sessions = remaining_sessions + 1,
+             status = CASE
+               WHEN LOWER(COALESCE(status, '')) IN ('depleted', 'exhausted') THEN 'active'
+               ELSE status
+             END
+         WHERE membership_id = $1
+           AND student_id = $2
+           AND remaining_sessions IS NOT NULL
+         RETURNING membership_id, remaining_sessions, status`,
+        [session.membership_id, studentId]
+      );
+      refunded = refundedRes.rows[0] || null;
+    }
+
+    await client.query('COMMIT');
+
+    return res.json({
+      message: refunded
+        ? 'Запись отменена, занятие возвращено в абонемент'
+        : 'Запись на тренировку отменена',
+      refunded,
+    });
   } catch (err) {
+    await client.query('ROLLBACK');
     console.error('CancelBooking error:', err);
     return res.status(500).json({ message: 'Ошибка отмены записи', detail: err.message });
+  } finally {
+    client.release();
   }
 }
 
