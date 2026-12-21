@@ -5,97 +5,265 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FightFlow — Личный кабинет</title>
   <style>
-    body {
-      font-family: system-ui, -apple-system, sans-serif;
-      max-width: 920px;
-      margin: 32px auto;
-      padding: 0 16px;
-      color: #111;
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
+
+    body {
+      background: #0f172a;
+      color: #f8fafc;
+      min-height: 100vh;
+    }
+
     header {
+      background: #1e293b;
+      border-bottom: 1px solid #334155;
+      padding: 16px 24px;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      border-bottom: 1px solid #ddd;
-      padding-bottom: 12px;
-    }
-    nav {
-      display: flex;
       flex-wrap: wrap;
-      gap: 8px;
-      margin-top: 16px;
+      gap: 12px;
     }
+
+    .brand {
+      font-size: 20px;
+      font-weight: 700;
+      color: #f97316;
+    }
+
+    .user-info {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 14px;
+      color: #cbd5e1;
+    }
+
     button {
+      cursor: pointer;
+      border: none;
+      border-radius: 8px;
       padding: 8px 14px;
       font-size: 14px;
-      cursor: pointer;
+      font-weight: 500;
+      transition: background 0.15s ease, opacity 0.15s ease;
     }
-    .card {
-      border: 1px solid #ddd;
-      border-radius: 8px;
-      padding: 16px;
-      margin-top: 16px;
+
+    button:hover {
+      opacity: 0.92;
     }
-    .hidden {
+
+    .btn-primary {
+      background: #f97316;
+      color: #fff;
+    }
+
+    .btn-danger {
+      background: #ef4444;
+      color: #fff;
+    }
+
+    main {
+      max-width: 1100px;
+      margin: 24px auto;
+      padding: 0 20px 40px;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 20px;
+    }
+
+    .tab-btn {
+      background: #1e293b;
+      color: #cbd5e1;
+      border: 1px solid #334155;
+      padding: 10px 18px;
+    }
+
+    .tab-btn.active {
+      background: #f97316;
+      color: #fff;
+      border-color: #f97316;
+    }
+
+    .tab-panel {
       display: none;
     }
+
+    .tab-panel.active {
+      display: block;
+    }
+
+    h2 {
+      font-size: 20px;
+      margin-bottom: 14px;
+    }
+
+    h3 {
+      font-size: 17px;
+      margin: 22px 0 12px;
+      color: #e2e8f0;
+    }
+
+    .card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 14px;
+    }
+
+    .meta {
+      font-size: 13px;
+      color: #94a3b8;
+      margin: 6px 0;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: #334155;
+      color: #f8fafc;
+    }
+
+    .badge.active {
+      background: #16a34a;
+    }
+
+    .badge.expired {
+      background: #dc2626;
+    }
+
+    .message {
+      padding: 10px 14px;
+      border-radius: 8px;
+      margin-bottom: 16px;
+      font-size: 14px;
+      display: none;
+    }
+
+    .message.success {
+      display: block;
+      background: rgba(22, 163, 74, 0.2);
+      border: 1px solid #16a34a;
+      color: #bbf7d0;
+    }
+
+    .message.error {
+      display: block;
+      background: rgba(239, 68, 68, 0.2);
+      border: 1px solid #ef4444;
+      color: #fecaca;
+    }
+
     table {
       width: 100%;
       border-collapse: collapse;
-      margin-top: 8px;
+      background: #1e293b;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid #334155;
     }
+
     th, td {
-      border: 1px solid #e2e2e2;
-      padding: 8px 10px;
       text-align: left;
+      padding: 12px 14px;
+      border-bottom: 1px solid #334155;
+      font-size: 14px;
     }
+
     th {
-      background: #f6f6f6;
+      background: #0f172a;
+      color: #94a3b8;
+      font-weight: 600;
     }
-    #notice {
-      margin-top: 12px;
-      font-weight: 500;
-      min-height: 20px;
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    .empty {
+      color: #94a3b8;
+      font-size: 14px;
     }
   </style>
 </head>
 <body>
   <header>
-    <h1>FightFlow</h1>
-    <button type="button" id="logoutBtn">Выйти</button>
+    <div class="brand">FightFlow</div>
+    <div class="user-info">
+      <span id="user-display">Загрузка профиля...</span>
+      <button id="logout-btn" class="btn-danger">Выйти</button>
+    </div>
   </header>
 
-  <nav>
-    <button type="button" data-tab="profile">Профиль</button>
-    <button type="button" data-tab="schedule">Расписание</button>
-    <button type="button" data-tab="sessions">Мои записи</button>
-  </nav>
+  <main>
+    <div id="alert-box" class="message"></div>
 
-  <p id="notice"></p>
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="schedules">Расписание</button>
+      <button class="tab-btn" data-tab="my-sessions">Мои записи</button>
+      <button class="tab-btn" data-tab="membership">Абонемент</button>
+    </div>
 
-  <section class="card" id="tab-profile">
-    <p>Загрузка профиля...</p>
-  </section>
+    <section id="tab-schedules" class="tab-panel active">
+      <h2>Расписание тренировок</h2>
+      <div id="schedules-list" class="grid">
+        <p class="empty">Загрузка...</p>
+      </div>
+    </section>
 
-  <section class="card hidden" id="tab-schedule">
-    <h2>Расписание тренировок</h2>
-    <div id="scheduleList">Загрузка...</div>
-  </section>
+    <section id="tab-my-sessions" class="tab-panel">
+      <h2>Мои тренировки</h2>
+      <div id="my-sessions-list">
+        <p class="empty">Загрузка...</p>
+      </div>
+    </section>
 
-  <section class="card hidden" id="tab-sessions">
-    <h2>Мои записи</h2>
-    <div id="sessionsList">Загрузка...</div>
-  </section>
+    <section id="tab-membership" class="tab-panel">
+      <h2>Мой абонемент</h2>
+      <div id="membership-status-card" class="card">
+        <p class="empty">Загрузка...</p>
+      </div>
+
+      <h3>Доступные тарифы</h3>
+      <div id="membership-plans-list" class="grid">
+        <p class="empty">Загрузка...</p>
+      </div>
+
+      <h3>История абонементов</h3>
+      <div id="membership-history-list">
+        <p class="empty">Загрузка...</p>
+      </div>
+    </section>
+  </main>
 
   <script>
     const token = localStorage.getItem('token');
+
     if (!token) {
       window.location.href = '/';
     }
 
-    const headers = {
-      Authorization: `Bearer ${token}`,
+    const authHeaders = {
       'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`
     };
 
     const DAYS = {
@@ -105,207 +273,287 @@
       4: 'Чт',
       5: 'Пт',
       6: 'Сб',
-      7: 'Вс',
-      0: 'Вс',
+      7: 'Вс'
     };
 
-    const noticeEl = document.getElementById('notice');
-
-    function switchTab(name) {
-      for (const tab of ['profile', 'schedule', 'sessions']) {
-        document.getElementById(`tab-${tab}`).classList.toggle('hidden', tab !== name);
-      }
-      noticeEl.textContent = '';
-      if (name === 'profile') loadProfile();
-      if (name === 'schedule') loadSchedules();
-      if (name === 'sessions') loadMySessions();
+    function showMessage(text, type = 'success') {
+      const box = document.getElementById('alert-box');
+      box.textContent = text;
+      box.className = `message ${type}`;
+      setTimeout(() => {
+        box.className = 'message';
+      }, 4500);
     }
 
-    document.querySelectorAll('nav button[data-tab]').forEach((btn) => {
-      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    function formatDate(value) {
+      if (!value) return '—';
+      const d = new Date(value);
+      return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleDateString('ru-RU');
+    }
+
+    function formatTime(value) {
+      if (!value) return '';
+      return String(value).slice(0, 5);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    document.getElementById('logout-btn').addEventListener('click', () => {
+      localStorage.removeItem('token');
+      window.location.href = '/';
+    });
+
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+        document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+
+        btn.classList.add('active');
+        const target = btn.dataset.tab;
+        document.getElementById(`tab-${target}`).classList.add('active');
+
+        if (target === 'schedules') loadSchedules();
+        if (target === 'my-sessions') loadMySessions();
+        if (target === 'membership') loadMembershipTab();
+      });
     });
 
     async function loadProfile() {
-      const res = await fetch('/api/auth/me', { headers });
-      if (!res.ok) {
-        localStorage.clear();
-        window.location.href = '/';
-        return;
-      }
-
-      const { user } = await res.json();
-      const el = document.getElementById('tab-profile');
-      el.textContent = '';
-
-      const title = document.createElement('h2');
-      title.textContent = `${user.last_name} ${user.first_name}${user.middle_name ? ' ' + user.middle_name : ''}`;
-      el.appendChild(title);
-
-      const rows = [
-        ['Роль', user.role],
-        ['Email', user.email],
-        ['Телефон', user.phone || 'Не указан'],
-        ['Ранг', user.current_rank || 'Не указан'],
-        ['Опыт (XP)', String(user.xp_points ?? 0)],
-      ];
-
-      for (const [label, value] of rows) {
-        const p = document.createElement('p');
-        const strong = document.createElement('strong');
-        strong.textContent = `${label}: `;
-        p.appendChild(strong);
-        p.appendChild(document.createTextNode(value));
-        el.appendChild(p);
+      try {
+        const res = await fetch('/api/auth/me', { headers: authHeaders });
+        if (res.status === 401) {
+          localStorage.removeItem('token');
+          window.location.href = '/';
+          return;
+        }
+        const data = await res.json();
+        const user = data.user || data;
+        const name = user.full_name || user.name || user.email || 'Пользователь';
+        document.getElementById('user-display').textContent = name;
+      } catch (err) {
+        console.error(err);
+        document.getElementById('user-display').textContent = 'Ошибка профиля';
       }
     }
 
     async function loadSchedules() {
-      const container = document.getElementById('scheduleList');
-      container.textContent = 'Загрузка...';
+      const container = document.getElementById('schedules-list');
+      container.innerHTML = '<p class="empty">Загрузка...</p>';
 
-      const res = await fetch('/api/schedules', { headers });
-      const data = await res.json();
-      if (!res.ok) {
-        container.textContent = data.error || 'Ошибка загрузки расписания';
-        return;
-      }
+      try {
+        const res = await fetch('/api/schedules', { headers: authHeaders });
+        if (!res.ok) throw new Error('Не удалось загрузить расписание');
+        const data = await res.json();
+        const rows = Array.isArray(data) ? data : (data.schedules || []);
 
-      if (!data.schedules || !data.schedules.length) {
-        container.textContent = 'Занятий пока нет.';
-        return;
-      }
-
-      const table = document.createElement('table');
-      table.innerHTML = `
-        <thead>
-          <tr>
-            <th>Время</th>
-            <th>Направление / группа</th>
-            <th>Зал</th>
-            <th>Тренер</th>
-            <th>Места</th>
-            <th>Действие</th>
-          </tr>
-        </thead>
-        <tbody></tbody>
-      `;
-      const tbody = table.querySelector('tbody');
-
-      for (const s of data.schedules) {
-        const tr = document.createElement('tr');
-        const day = DAYS[s.day_of_week] || s.day_of_week;
-        const time = String(s.start_time || '').slice(0, 5);
-        const booked = Number(s.booked_count || 0);
-        const max = s.hall_capacity || '—';
-
-        const cells = [
-          `${day}, ${time} (${s.duration_minutes || 60} мин)`,
-          `${s.martial_art || '—'}${s.group_name ? ` — ${s.group_name}` : ''}`,
-          s.hall_name || '—',
-          s.trainer_name || '—',
-          `${booked} / ${max}`,
-        ];
-
-        for (const text of cells) {
-          const td = document.createElement('td');
-          td.textContent = text;
-          tr.appendChild(td);
+        if (!rows.length) {
+          container.innerHTML = '<p class="empty">Тренировок в расписании пока нет.</p>';
+          return;
         }
 
-        const actionTd = document.createElement('td');
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.textContent = 'Записаться';
-        btn.addEventListener('click', () => book(s.schedule_id));
-        actionTd.appendChild(btn);
-        tr.appendChild(actionTd);
+        container.innerHTML = rows
+          .map((s) => {
+            const id = Number(s.schedule_id ?? s.id);
+            const day = DAYS[s.day_of_week] || s.day_of_week || '';
+            const time = formatTime(s.start_time);
+            const booked = s.booked_count ?? '0';
+            const cap = s.hall_capacity ?? '—';
 
-        tbody.appendChild(tr);
+            return `
+              <div class="card">
+                <h4>${escapeHtml(s.group_name || s.martial_art || 'Тренировка')}</h4>
+                <p class="meta"><strong>Направление:</strong> ${escapeHtml(s.martial_art || '—')}</p>
+                <p class="meta"><strong>Зал:</strong> ${escapeHtml(s.hall_name || '—')} (${escapeHtml(booked)}/${escapeHtml(cap)})</p>
+                <p class="meta"><strong>Время:</strong> ${escapeHtml(day)} ${escapeHtml(time)} · ${escapeHtml(s.duration_minutes || 90)} мин</p>
+                <p class="meta"><strong>Тренер:</strong> ${escapeHtml(s.trainer_name || '—')}</p>
+                <button class="btn-primary" style="margin-top: 10px;" onclick="bookSession(${id})">
+                  Записаться
+                </button>
+              </div>
+            `;
+          })
+          .join('');
+      } catch (err) {
+        console.error(err);
+        container.innerHTML = '<p class="empty">Ошибка загрузки расписания.</p>';
       }
-
-      container.textContent = '';
-      container.appendChild(table);
     }
 
-    async function book(scheduleId) {
-      noticeEl.textContent = '';
-      const res = await fetch('/api/schedules/book', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ schedule_id: scheduleId }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        noticeEl.textContent = data.error || 'Не удалось записаться';
-        return;
+    async function bookSession(scheduleId) {
+      try {
+        const res = await fetch('/api/schedules/book', {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({
+            schedule_id: scheduleId,
+            check_in_method: 'online'
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showMessage(data.message || 'Не удалось записаться на тренировку', 'error');
+          return;
+        }
+        showMessage(data.message || 'Вы успешно записались на тренировку!', 'success');
+        loadMySessions();
+        loadSchedules();
+      } catch (err) {
+        console.error(err);
+        showMessage('Ошибка сети при записи на тренировку', 'error');
       }
-      noticeEl.textContent = data.message || 'Запись оформлена.';
-      loadSchedules();
     }
 
     async function loadMySessions() {
-      const container = document.getElementById('sessionsList');
-      container.textContent = 'Загрузка...';
+      const container = document.getElementById('my-sessions-list');
+      container.innerHTML = '<p class="empty">Загрузка...</p>';
 
-      const res = await fetch('/api/schedules/my', { headers });
-      const data = await res.json();
-      if (!res.ok) {
-        container.textContent = data.error || 'Ошибка загрузки записей';
-        return;
-      }
+      try {
+        const res = await fetch('/api/schedules/my', { headers: authHeaders });
+        if (!res.ok) throw new Error('Не удалось загрузить записи');
+        const data = await res.json();
+        const rows = Array.isArray(data) ? data : (data.sessions || []);
 
-      if (!data.sessions || !data.sessions.length) {
-        container.textContent = 'У вас пока нет записей.';
-        return;
-      }
-
-      const table = document.createElement('table');
-      table.innerHTML = `
-        <thead>
-          <tr>
-            <th>Дата и время</th>
-            <th>Направление / группа</th>
-            <th>Зал</th>
-            <th>Отметка</th>
-          </tr>
-        </thead>
-        <tbody></tbody>
-      `;
-      const tbody = table.querySelector('tbody');
-
-      for (const s of data.sessions) {
-        const tr = document.createElement('tr');
-        const dateStr = s.session_date
-          ? new Date(s.session_date).toLocaleDateString('ru-RU')
-          : '—';
-        const timeStr = String(s.start_time || '').slice(0, 5);
-
-        const cells = [
-          `${dateStr} ${timeStr}`.trim(),
-          `${s.martial_art || '—'}${s.group_name ? ` — ${s.group_name}` : ''}`,
-          s.hall_name || '—',
-          s.check_in_method || 'web',
-        ];
-
-        for (const text of cells) {
-          const td = document.createElement('td');
-          td.textContent = text;
-          tr.appendChild(td);
+        if (!rows.length) {
+          container.innerHTML = '<p class="empty">У вас пока нет записей на тренировки.</p>';
+          return;
         }
 
-        tbody.appendChild(tr);
+        container.innerHTML = `
+          <table>
+            <thead>
+              <tr>
+                <th>Дата</th>
+                <th>Время</th>
+                <th>Группа</th>
+                <th>Зал</th>
+                <th>Отметка</th>
+                <th>Оценка</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows
+                .map(
+                  (r) => `
+                    <tr>
+                      <td>${formatDate(r.session_date)}</td>
+                      <td>${escapeHtml(formatTime(r.start_time))}</td>
+                      <td>${escapeHtml(r.group_name || r.martial_art || '—')}</td>
+                      <td>${escapeHtml(r.hall_name || '—')}</td>
+                      <td><span class="badge">${escapeHtml(r.check_in_method || '—')}</span></td>
+                      <td>${escapeHtml(r.trainer_grade ?? '—')}</td>
+                    </tr>
+                  `
+                )
+                .join('')}
+            </tbody>
+          </table>
+        `;
+      } catch (err) {
+        console.error(err);
+        container.innerHTML = '<p class="empty">Ошибка загрузки ваших тренировок.</p>';
       }
-
-      container.textContent = '';
-      container.appendChild(table);
     }
 
-    document.getElementById('logoutBtn').addEventListener('click', () => {
-      localStorage.clear();
-      window.location.href = '/';
-    });
+    async function loadMembershipTab() {
+      const statusCard = document.getElementById('membership-status-card');
+      const plansList = document.getElementById('membership-plans-list');
+      const historyList = document.getElementById('membership-history-list');
+
+      statusCard.innerHTML = '<p class="empty">Загрузка...</p>';
+      plansList.innerHTML = '<p class="empty">Загрузка...</p>';
+      historyList.innerHTML = '<p class="empty">Загрузка...</p>';
+
+      try {
+        const [myRes, plansRes] = await Promise.all([
+          fetch('/api/memberships/my', { headers: authHeaders }),
+          fetch('/api/memberships/plans', { headers: authHeaders })
+        ]);
+
+        if (!myRes.ok || !plansRes.ok) {
+          throw new Error('Ошибка ответа сервера');
+        }
+
+        const myData = await myRes.json();
+        const plansData = await plansRes.json();
+
+        if (!myData.active) {
+          statusCard.innerHTML = '<p class="empty">Активного абонемента пока нет.</p>';
+        } else {
+          const m = myData.active;
+          const badgeClass = m.status === 'active' ? 'active' : 'expired';
+          statusCard.innerHTML = `
+            <p><strong>Тариф:</strong> ${escapeHtml(m.plan_name)}</p>
+            <p class="meta"><strong>Статус:</strong> <span class="badge ${badgeClass}">${escapeHtml(m.status)}</span></p>
+            <p class="meta"><strong>Осталось занятий:</strong> ${escapeHtml(m.sessions_left ?? '—')}</p>
+            <p class="meta"><strong>Период:</strong> ${formatDate(m.start_date)} — ${formatDate(m.end_date)}</p>
+          `;
+        }
+
+        if (!plansData.length) {
+          plansList.innerHTML = '<p class="empty">Тарифы не найдены.</p>';
+        } else {
+          plansList.innerHTML = plansData
+            .map(
+              (p) => `
+                <div class="card">
+                  <h4>${escapeHtml(p.name)}</h4>
+                  <p style="margin-top: 8px;"><strong>Цена:</strong> ${escapeHtml(p.price)} ₽</p>
+                  <p class="meta"><strong>Срок:</strong> ${escapeHtml(p.validity_days ?? p.duration_days)} дн. · <strong>Занятий:</strong> ${escapeHtml(p.sessions_count ?? '∞')}</p>
+                </div>
+              `
+            )
+            .join('');
+        }
+
+        if (!myData.history || !myData.history.length) {
+          historyList.innerHTML = '<p class="empty">История абонементов пуста.</p>';
+        } else {
+          historyList.innerHTML = `
+            <table>
+              <thead>
+                <tr>
+                  <th>Тариф</th>
+                  <th>Статус</th>
+                  <th>Остаток</th>
+                  <th>Начало</th>
+                  <th>Окончание</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${myData.history
+                  .map(
+                    (h) => `
+                      <tr>
+                        <td>${escapeHtml(h.plan_name)}</td>
+                        <td><span class="badge ${h.status === 'active' ? 'active' : 'expired'}">${escapeHtml(h.status)}</span></td>
+                        <td>${escapeHtml(h.sessions_left ?? '—')}</td>
+                        <td>${formatDate(h.start_date)}</td>
+                        <td>${formatDate(h.end_date)}</td>
+                      </tr>
+                    `
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+          `;
+        }
+      } catch (err) {
+        console.error(err);
+        statusCard.innerHTML = '<p class="empty">Не удалось загрузить данные абонемента.</p>';
+        plansList.innerHTML = '';
+        historyList.innerHTML = '';
+      }
+    }
 
     loadProfile();
+    loadSchedules();
+    loadMySessions();
   </script>
 </body>
 </html>

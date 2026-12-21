@@ -1,41 +1,59 @@
-const path = require('path');
 const express = require('express');
 const cors = require('cors');
+const path = require('path');
 require('dotenv').config();
 
 const pool = require('./src/config/db');
 const authRoutes = require('./src/routes/authRoutes');
 const scheduleRoutes = require('./src/routes/scheduleRoutes');
+const membershipRoutes = require('./src/routes/membershipRoutes');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 
 app.use(cors());
 app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+
+// статика фронтенда
 app.use(express.static(path.join(__dirname, '../client')));
 
+// проверка базы
 app.get('/api/health', async (req, res) => {
   try {
-    await pool.query('SELECT 1');
-    res.json({ ok: true, db: 'connected' });
+    const result = await pool.query('SELECT NOW() AS server_time');
+    res.json({
+      status: 'ok',
+      database: 'connected',
+      time: result.rows[0].server_time
+    });
   } catch (err) {
-    console.error('Healthcheck error:', err);
-    res.status(500).json({ ok: false, error: 'DB connection failed' });
+    console.error(err);
+    res.status(500).json({
+      status: 'error',
+      database: 'disconnected',
+      message: err.message
+    });
   }
 });
 
 app.use('/api/auth', authRoutes);
 app.use('/api/schedules', scheduleRoutes);
+app.use('/api/memberships', membershipRoutes);
 
-app.use((req, res) => {
-  res.status(404).json({ error: 'Маршрут не найден' });
+app.get('/', (req, res) => {
+  res.sendFile(path.join(__dirname, '../client/index.html'));
+});
+
+app.use('/api', (req, res) => {
+  res.status(404).json({ message: 'API маршрут не найден' });
 });
 
 app.use((err, req, res, next) => {
-  console.error('Unhandled error:', err);
-  res.status(500).json({ error: 'Внутренняя ошибка сервера' });
+  console.error(err);
+  res.status(500).json({ message: 'Внутренняя ошибка сервера' });
 });
 
 app.listen(PORT, () => {
-  console.log(`Server running on http://localhost:${PORT}`);
+  console.log(`Сервер запущен: http://localhost:${PORT}`);
 });
