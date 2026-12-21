@@ -257,8 +257,12 @@
       <button class="tab-btn active" data-tab="schedules">Расписание</button>
       <button class="tab-btn" data-tab="my-sessions">Мои записи</button>
       <button class="tab-btn" data-tab="membership">Абонемент</button>
+      <button class="tab-btn" data-tab="support">Поддержка</button>
       <button class="tab-btn" id="trainer-tab-btn" data-tab="trainer" style="display: none;">
         Кабинет тренера
+      </button>
+      <button class="tab-btn" id="admin-tab-btn" data-tab="admin" style="display: none;">
+        Администратор
       </button>
     </div>
 
@@ -311,6 +315,25 @@
       </div>
     </section>
 
+    <section id="tab-support" class="tab-panel">
+      <h2>Обращения в поддержку</h2>
+
+      <form id="support-form" class="card">
+        <div style="display: grid; gap: 10px;">
+          <input type="text" id="support-subject" placeholder="Тема обращения (например, Заморозка абонемента)" required />
+          <input type="text" id="support-message" placeholder="Опишите ваш вопрос или проблему" required />
+          <div>
+            <button type="submit" class="btn-primary" id="support-submit-btn">Отправить обращение</button>
+          </div>
+        </div>
+      </form>
+
+      <h3>Мои обращения</h3>
+      <div id="my-tickets-list">
+        <p class="empty">Загрузка...</p>
+      </div>
+    </section>
+
     <section id="tab-trainer" class="tab-panel">
       <div class="toolbar" style="justify-content: space-between;">
         <h2 style="margin-bottom: 0;">Кабинет тренера</h2>
@@ -330,6 +353,28 @@
       <div id="trainer-sessions-list">
         <p class="empty">Загрузка...</p>
       </div>
+    </section>
+
+    <section id="tab-admin" class="tab-panel">
+      <div class="toolbar" style="justify-content: space-between;">
+        <h2 style="margin-bottom: 0;">Панель администратора</h2>
+        <button id="refresh-admin-btn" class="btn-secondary">Обновить</button>
+      </div>
+      <div id="admin-kpis" class="grid"></div>
+      <h3>Загрузка залов</h3>
+      <div id="admin-halls-list"></div>
+      <h3>Обращения в поддержку</h3>
+      <div class="toolbar">
+        <select id="admin-ticket-status-filter">
+          <option value="">Все статусы</option>
+          <option value="open">Открытые</option>
+          <option value="in_progress">В работе</option>
+          <option value="closed">Закрытые</option>
+        </select>
+        <button id="refresh-admin-tickets-btn" class="btn-secondary">Обновить обращения</button>
+        <button id="export-admin-tickets-btn" class="btn-secondary">CSV обращений</button>
+      </div>
+      <div id="admin-tickets-list"></div>
     </section>
   </main>
 
@@ -358,6 +403,7 @@
     let schedulesCache = [];
     let currentRole = null;
     let trainerRowsCache = [];
+    let adminTicketsCache = [];
     const trainerDirtyRows = new Set();
     let trainerSearchTimer = null;
 
@@ -439,6 +485,38 @@
       URL.revokeObjectURL(url);
     }
 
+    function exportAdminTicketsCsv() {
+      if (!adminTicketsCache.length) {
+        showMessage('Нет обращений для экспорта', 'error');
+        return;
+      }
+
+      const headers = ['ticket_id', 'user', 'subject', 'message', 'status', 'created_at'];
+      const lines = [
+        headers.join(';'),
+        ...adminTicketsCache.map((t) => {
+          const author = t.user_name || t.user_email || t.user_id;
+          const vals = [
+            t.ticket_id,
+            author,
+            t.subject,
+            t.message,
+            t.status,
+            formatDate(t.created_at)
+          ];
+          return vals.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';');
+        })
+      ];
+
+      const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'fightflow-support-tickets.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
     document.getElementById('logout-btn').addEventListener('click', () => {
       localStorage.removeItem('token');
       window.location.href = '/';
@@ -448,6 +526,9 @@
       btn.addEventListener('click', () => {
         const target = btn.dataset.tab;
         if (target === 'trainer' && !['trainer', 'admin'].includes(currentRole)) {
+          return;
+        }
+        if (target === 'admin' && currentRole !== 'admin') {
           return;
         }
 
@@ -460,7 +541,9 @@
         if (target === 'schedules') loadSchedules();
         if (target === 'my-sessions') loadMySessions();
         if (target === 'membership') loadMembershipTab();
+        if (target === 'support') loadMyTickets();
         if (target === 'trainer') loadTrainerSessions();
+        if (target === 'admin') loadAdminSummary();
       });
     });
 
@@ -473,6 +556,10 @@
     });
 
     document.getElementById('refresh-trainer-btn').addEventListener('click', loadTrainerSessions);
+    document.getElementById('refresh-admin-btn').addEventListener('click', loadAdminSummary);
+    document.getElementById('admin-ticket-status-filter')?.addEventListener('change', loadAdminTickets);
+    document.getElementById('refresh-admin-tickets-btn')?.addEventListener('click', loadAdminTickets);
+    document.getElementById('export-admin-tickets-btn')?.addEventListener('click', exportAdminTicketsCsv);
     document.getElementById('trainer-date-filter').addEventListener('change', loadTrainerSessions);
     document.getElementById('trainer-ungraded-only').addEventListener('change', loadTrainerSessions);
     document.getElementById('trainer-export-csv-btn').addEventListener('click', exportTrainerCsv);
@@ -485,6 +572,39 @@
       document.getElementById('trainer-search-filter').value = '';
       document.getElementById('trainer-ungraded-only').checked = false;
       loadTrainerSessions();
+    });
+
+    document.getElementById('support-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const subjectEl = document.getElementById('support-subject');
+      const messageEl = document.getElementById('support-message');
+      const btn = document.getElementById('support-submit-btn');
+
+      btn.disabled = true;
+      try {
+        const res = await fetch('/api/support', {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({
+            subject: subjectEl.value.trim(),
+            message: messageEl.value.trim()
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showMessage(data.error || 'Не удалось отправить обращение', 'error');
+          return;
+        }
+        subjectEl.value = '';
+        messageEl.value = '';
+        showMessage('Обращение отправлено', 'success');
+        await loadMyTickets();
+      } catch (err) {
+        console.error(err);
+        showMessage('Ошибка сети при отправке обращения', 'error');
+      } finally {
+        btn.disabled = false;
+      }
     });
 
     const trainerListEl = document.getElementById('trainer-sessions-list');
@@ -530,6 +650,9 @@
 
         if (currentRole === 'trainer' || currentRole === 'admin') {
           document.getElementById('trainer-tab-btn').style.display = '';
+        }
+        if (currentRole === 'admin') {
+          document.getElementById('admin-tab-btn').style.display = '';
         }
       } catch (err) {
         console.error(err);
@@ -849,6 +972,57 @@
       }
     }
 
+    async function loadMyTickets() {
+      const container = document.getElementById('my-tickets-list');
+      if (!container) return;
+      container.innerHTML = '<p class="empty">Загрузка...</p>';
+
+      try {
+        const res = await fetch('/api/support/my', { headers: authHeaders });
+        const data = await res.json();
+        if (!res.ok) {
+          container.innerHTML = `<p class="empty">${escapeHtml(data.error || 'Ошибка загрузки')}</p>`;
+          return;
+        }
+
+        const tickets = data.tickets || [];
+        if (!tickets.length) {
+          container.innerHTML = '<p class="empty">Вы ещё не отправляли обращений.</p>';
+          return;
+        }
+
+        container.innerHTML = `
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Тема</th>
+                  <th>Сообщение</th>
+                  <th>Дата</th>
+                  <th>Статус</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${tickets.map((t) => `
+                  <tr>
+                    <td>#${Number(t.ticket_id)}</td>
+                    <td>${escapeHtml(t.subject)}</td>
+                    <td>${escapeHtml(t.message)}</td>
+                    <td>${formatDate(t.created_at)}</td>
+                    <td><span class="badge ${t.status === 'closed' ? 'expired' : 'active'}">${escapeHtml(t.status)}</span></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+      } catch (err) {
+        console.error(err);
+        container.innerHTML = '<p class="empty">Ошибка сети при загрузке обращений.</p>';
+      }
+    }
+
     async function loadTrainerSessions() {
       const container = document.getElementById('trainer-sessions-list');
       const statsEl = document.getElementById('trainer-stats');
@@ -977,6 +1151,168 @@
       } catch (err) {
         console.error(err);
         showMessage('Ошибка сети при сохранении оценки', 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function loadAdminSummary() {
+      const kpisEl = document.getElementById('admin-kpis');
+      const hallsEl = document.getElementById('admin-halls-list');
+      if (!kpisEl || !hallsEl) return;
+
+      kpisEl.innerHTML = '<p class="empty">Загрузка...</p>';
+      hallsEl.innerHTML = '';
+
+      try {
+        const res = await fetch('/api/admin/summary', { headers: authHeaders });
+        const data = await res.json();
+        if (!res.ok) {
+          kpisEl.innerHTML = `<p class="empty">${escapeHtml(data.error || 'Нет доступа')}</p>`;
+          return;
+        }
+
+        const roleMap = Object.fromEntries((data.usersByRole || []).map((r) => [r.role, r.count]));
+        kpisEl.innerHTML = `
+          <div class="card"><p class="meta">Учеников</p><h4>${roleMap.student ?? 0}</h4></div>
+          <div class="card"><p class="meta">Тренеров</p><h4>${roleMap.trainer ?? 0}</h4></div>
+          <div class="card"><p class="meta">Активных абонементов</p><h4>${data.activeMemberships ?? 0}</h4></div>
+          <div class="card"><p class="meta">Записей (7 дн. / всего)</p><h4>${data.last7DaysSessions ?? 0} / ${data.totalSessions ?? 0}</h4></div>
+        `;
+
+        const rows = data.hallsLoad || [];
+        if (!rows.length) {
+          hallsEl.innerHTML = '<p class="empty">Нет данных по залам.</p>';
+        } else {
+          hallsEl.innerHTML = `
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Группа</th>
+                    <th>Зал</th>
+                    <th>Загрузка</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${rows.map((r) => {
+                    const cap = Number(r.hall_capacity) || 0;
+                    const booked = Number(r.booked_count) || 0;
+                    const pct = cap ? Math.min(100, Math.round((booked / cap) * 100)) : 0;
+                    return `
+                      <tr>
+                        <td>${escapeHtml(r.group_name || '—')}</td>
+                        <td>${escapeHtml(r.hall_name || '—')}</td>
+                        <td>${booked} / ${cap || '—'} (${pct}%)</td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          `;
+        }
+      } catch (err) {
+        console.error(err);
+        kpisEl.innerHTML = '<p class="empty">Ошибка загрузки сводки.</p>';
+      }
+
+      await loadAdminTickets();
+    }
+
+    async function loadAdminTickets() {
+      const container = document.getElementById('admin-tickets-list');
+      if (!container) return;
+
+      const statusVal = document.getElementById('admin-ticket-status-filter')?.value || '';
+      const query = statusVal ? `?status=${encodeURIComponent(statusVal)}` : '';
+      container.innerHTML = '<p class="empty">Загрузка обращений...</p>';
+
+      try {
+        const res = await fetch(`/api/admin/tickets${query}`, { headers: authHeaders });
+        const data = await res.json();
+        if (!res.ok) {
+          adminTicketsCache = [];
+          container.innerHTML = `<p class="empty">${escapeHtml(data.error || 'Ошибка загрузки обращений')}</p>`;
+          return;
+        }
+
+        const tickets = data.tickets || [];
+        adminTicketsCache = tickets;
+        if (!tickets.length) {
+          container.innerHTML = '<p class="empty">Обращений пока нет.</p>';
+          return;
+        }
+
+        container.innerHTML = `
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Пользователь</th>
+                  <th>Тема</th>
+                  <th>Сообщение</th>
+                  <th>Дата</th>
+                  <th>Статус</th>
+                  <th>Действие</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${tickets.map((t) => {
+                  const id = Number(t.ticket_id);
+                  const author = t.user_name || t.user_email || `ID ${t.user_id}`;
+                  return `
+                    <tr>
+                      <td>#${id}</td>
+                      <td>${escapeHtml(author)}</td>
+                      <td>${escapeHtml(t.subject)}</td>
+                      <td>${escapeHtml(t.message)}</td>
+                      <td>${formatDate(t.created_at)}</td>
+                      <td><span class="badge ${t.status === 'closed' ? 'expired' : 'active'}">${escapeHtml(t.status)}</span></td>
+                      <td>
+                        <select id="ticket-status-${id}">
+                          <option value="open" ${t.status === 'open' ? 'selected' : ''}>open</option>
+                          <option value="in_progress" ${t.status === 'in_progress' ? 'selected' : ''}>in_progress</option>
+                          <option value="closed" ${t.status === 'closed' ? 'selected' : ''}>closed</option>
+                        </select>
+                        <button class="btn-primary" style="margin-left: 6px;" onclick="saveTicketStatus(${id}, this)">Сохранить</button>
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+      } catch (err) {
+        console.error(err);
+        adminTicketsCache = [];
+        container.innerHTML = '<p class="empty">Ошибка сети при загрузке обращений.</p>';
+      }
+    }
+
+    async function saveTicketStatus(ticketId, btn) {
+      const select = document.getElementById(`ticket-status-${ticketId}`);
+      if (!select) return;
+
+      btn.disabled = true;
+      try {
+        const res = await fetch(`/api/admin/tickets/${ticketId}/status`, {
+          method: 'PATCH',
+          headers: authHeaders,
+          body: JSON.stringify({ status: select.value })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showMessage(data.error || 'Не удалось обновить статус', 'error');
+          return;
+        }
+        showMessage('Статус обращения обновлён', 'success');
+        await loadAdminTickets();
+      } catch (err) {
+        console.error(err);
+        showMessage('Ошибка сети при обновлении статуса', 'error');
       } finally {
         btn.disabled = false;
       }
