@@ -1,7 +1,11 @@
 const express = require('express');
 const router = express.Router();
 const authModule = require('../middleware/authMiddleware');
-const { getPlans, getMyMembership } = require('../controllers/membershipController');
+const {
+  getPlans,
+  getMyMembership,
+  purchaseMembership
+} = require('../controllers/membershipController');
 
 const authMiddleware =
   typeof authModule === 'function'
@@ -14,5 +18,6 @@ if (typeof authMiddleware !== 'function') {
 
 router.get('/plans', authMiddleware, getPlans);
 router.get('/my', authMiddleware, getMyMembership);
+router.post('/purchase', authMiddleware, purchaseMembership);
 
 module.exports = router;

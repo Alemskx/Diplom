@@ -43,12 +43,15 @@
       color: #cbd5e1;
     }
 
+    button, select {
+      border-radius: 8px;
+      font-size: 14px;
+    }
+
     button {
       cursor: pointer;
       border: none;
-      border-radius: 8px;
       padding: 8px 14px;
-      font-size: 14px;
       font-weight: 500;
       transition: background 0.15s ease, opacity 0.15s ease;
     }
@@ -57,9 +60,21 @@
       opacity: 0.92;
     }
 
+    select {
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid #334155;
+      padding: 8px 12px;
+    }
+
     .btn-primary {
       background: #f97316;
       color: #fff;
+    }
+
+    .btn-secondary {
+      background: #334155;
+      color: #f8fafc;
     }
 
     .btn-danger {
@@ -99,6 +114,14 @@
 
     .tab-panel.active {
       display: block;
+    }
+
+    .toolbar {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-bottom: 16px;
     }
 
     h2 {
@@ -224,6 +247,24 @@
 
     <section id="tab-schedules" class="tab-panel active">
       <h2>Расписание тренировок</h2>
+
+      <div class="toolbar">
+        <select id="filter-art">
+          <option value="">Все направления</option>
+        </select>
+        <select id="filter-day">
+          <option value="">Все дни</option>
+          <option value="1">Понедельник</option>
+          <option value="2">Вторник</option>
+          <option value="3">Среда</option>
+          <option value="4">Четверг</option>
+          <option value="5">Пятница</option>
+          <option value="6">Суббота</option>
+          <option value="7">Воскресенье</option>
+        </select>
+        <button id="reset-filters-btn" class="btn-secondary">Сбросить</button>
+      </div>
+
       <div id="schedules-list" class="grid">
         <p class="empty">Загрузка...</p>
       </div>
@@ -276,6 +317,8 @@
       7: 'Вс'
     };
 
+    let schedulesCache = [];
+
     function showMessage(text, type = 'success') {
       const box = document.getElementById('alert-box');
       box.textContent = text;
@@ -324,6 +367,14 @@
       });
     });
 
+    document.getElementById('filter-art').addEventListener('change', renderSchedules);
+    document.getElementById('filter-day').addEventListener('change', renderSchedules);
+    document.getElementById('reset-filters-btn').addEventListener('click', () => {
+      document.getElementById('filter-art').value = '';
+      document.getElementById('filter-day').value = '';
+      renderSchedules();
+    });
+
     async function loadProfile() {
       try {
         const res = await fetch('/api/auth/me', { headers: authHeaders });
@@ -342,6 +393,60 @@
       }
     }
 
+    function populateArtFilter(rows) {
+      const select = document.getElementById('filter-art');
+      const current = select.value;
+      const arts = [...new Set(rows.map((r) => r.martial_art).filter(Boolean))];
+
+      select.innerHTML =
+        '<option value="">Все направления</option>' +
+        arts.map((art) => `<option value="${escapeHtml(art)}">${escapeHtml(art)}</option>`).join('');
+
+      if (arts.includes(current)) {
+        select.value = current;
+      }
+    }
+
+    function renderSchedules() {
+      const container = document.getElementById('schedules-list');
+      const selectedArt = document.getElementById('filter-art').value;
+      const selectedDay = document.getElementById('filter-day').value;
+
+      const filtered = schedulesCache.filter((s) => {
+        const matchArt = !selectedArt || s.martial_art === selectedArt;
+        const matchDay = !selectedDay || String(s.day_of_week) === selectedDay;
+        return matchArt && matchDay;
+      });
+
+      if (!filtered.length) {
+        container.innerHTML = '<p class="empty">По выбранным фильтрам тренировок нет.</p>';
+        return;
+      }
+
+      container.innerHTML = filtered
+        .map((s) => {
+          const id = Number(s.schedule_id ?? s.id);
+          const day = DAYS[s.day_of_week] || s.day_of_week || '';
+          const time = formatTime(s.start_time);
+          const booked = s.booked_count ?? '0';
+          const cap = s.hall_capacity ?? '—';
+
+          return `
+            <div class="card">
+              <h4>${escapeHtml(s.group_name || s.martial_art || 'Тренировка')}</h4>
+              <p class="meta"><strong>Направление:</strong> ${escapeHtml(s.martial_art || '—')}</p>
+              <p class="meta"><strong>Зал:</strong> ${escapeHtml(s.hall_name || '—')} (${escapeHtml(booked)}/${escapeHtml(cap)})</p>
+              <p class="meta"><strong>Время:</strong> ${escapeHtml(day)} ${escapeHtml(time)} · ${escapeHtml(s.duration_minutes || 90)} мин</p>
+              <p class="meta"><strong>Тренер:</strong> ${escapeHtml(s.trainer_name || '—')}</p>
+              <button class="btn-primary" style="margin-top: 10px;" onclick="bookSession(${id})">
+                Записаться
+              </button>
+            </div>
+          `;
+        })
+        .join('');
+    }
+
     async function loadSchedules() {
       const container = document.getElementById('schedules-list');
       container.innerHTML = '<p class="empty">Загрузка...</p>';
@@ -350,35 +455,10 @@
         const res = await fetch('/api/schedules', { headers: authHeaders });
         if (!res.ok) throw new Error('Не удалось загрузить расписание');
         const data = await res.json();
-        const rows = Array.isArray(data) ? data : (data.schedules || []);
+        schedulesCache = Array.isArray(data) ? data : (data.schedules || []);
 
-        if (!rows.length) {
-          container.innerHTML = '<p class="empty">Тренировок в расписании пока нет.</p>';
-          return;
-        }
-
-        container.innerHTML = rows
-          .map((s) => {
-            const id = Number(s.schedule_id ?? s.id);
-            const day = DAYS[s.day_of_week] || s.day_of_week || '';
-            const time = formatTime(s.start_time);
-            const booked = s.booked_count ?? '0';
-            const cap = s.hall_capacity ?? '—';
-
-            return `
-              <div class="card">
-                <h4>${escapeHtml(s.group_name || s.martial_art || 'Тренировка')}</h4>
-                <p class="meta"><strong>Направление:</strong> ${escapeHtml(s.martial_art || '—')}</p>
-                <p class="meta"><strong>Зал:</strong> ${escapeHtml(s.hall_name || '—')} (${escapeHtml(booked)}/${escapeHtml(cap)})</p>
-                <p class="meta"><strong>Время:</strong> ${escapeHtml(day)} ${escapeHtml(time)} · ${escapeHtml(s.duration_minutes || 90)} мин</p>
-                <p class="meta"><strong>Тренер:</strong> ${escapeHtml(s.trainer_name || '—')}</p>
-                <button class="btn-primary" style="margin-top: 10px;" onclick="bookSession(${id})">
-                  Записаться
-                </button>
-              </div>
-            `;
-          })
-          .join('');
+        populateArtFilter(schedulesCache);
+        renderSchedules();
       } catch (err) {
         console.error(err);
         container.innerHTML = '<p class="empty">Ошибка загрузки расписания.</p>';
@@ -409,6 +489,26 @@
       }
     }
 
+    async function cancelSession(sessionId) {
+      try {
+        const res = await fetch(`/api/schedules/bookings/${sessionId}`, {
+          method: 'DELETE',
+          headers: authHeaders
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showMessage(data.message || 'Не удалось отменить запись', 'error');
+          return;
+        }
+        showMessage(data.message || 'Запись отменена', 'success');
+        loadMySessions();
+        loadSchedules();
+      } catch (err) {
+        console.error(err);
+        showMessage('Ошибка сети при отмене записи', 'error');
+      }
+    }
+
     async function loadMySessions() {
       const container = document.getElementById('my-sessions-list');
       container.innerHTML = '<p class="empty">Загрузка...</p>';
@@ -434,6 +534,7 @@
                 <th>Зал</th>
                 <th>Отметка</th>
                 <th>Оценка</th>
+                <th>Действие</th>
               </tr>
             </thead>
             <tbody>
@@ -447,6 +548,11 @@
                       <td>${escapeHtml(r.hall_name || '—')}</td>
                       <td><span class="badge">${escapeHtml(r.check_in_method || '—')}</span></td>
                       <td>${escapeHtml(r.trainer_grade ?? '—')}</td>
+                      <td>
+                        <button class="btn-danger" onclick="cancelSession(${Number(r.session_id)})">
+                          Отменить
+                        </button>
+                      </td>
                     </tr>
                   `
                 )
@@ -499,15 +605,25 @@
           plansList.innerHTML = '<p class="empty">Тарифы не найдены.</p>';
         } else {
           plansList.innerHTML = plansData
-            .map(
-              (p) => `
+            .map((p) => {
+              const id = Number(p.plan_id ?? p.id);
+              return `
                 <div class="card">
                   <h4>${escapeHtml(p.name)}</h4>
                   <p style="margin-top: 8px;"><strong>Цена:</strong> ${escapeHtml(p.price)} ₽</p>
                   <p class="meta"><strong>Срок:</strong> ${escapeHtml(p.validity_days ?? p.duration_days)} дн. · <strong>Занятий:</strong> ${escapeHtml(p.sessions_count ?? '∞')}</p>
+                  <select id="pay-${id}" style="margin-top: 10px; padding: 6px 8px; background: #0f172a;">
+                    <option value="card">Карта</option>
+                    <option value="online_gateway">Онлайн-оплата</option>
+                    <option value="erip">ЕРИП</option>
+                    <option value="cash">Наличные</option>
+                  </select>
+                  <button class="btn-primary" style="margin-top: 10px; margin-left: 6px;" onclick="purchasePlan(${id})">
+                    Оформить
+                  </button>
                 </div>
-              `
-            )
+              `;
+            })
             .join('');
         }
 
@@ -548,6 +664,32 @@
         statusCard.innerHTML = '<p class="empty">Не удалось загрузить данные абонемента.</p>';
         plansList.innerHTML = '';
         historyList.innerHTML = '';
+      }
+    }
+
+    async function purchasePlan(planId) {
+      const select = document.getElementById(`pay-${planId}`);
+      const paymentMethod = select ? select.value : 'card';
+
+      try {
+        const res = await fetch('/api/memberships/purchase', {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({
+            plan_id: planId,
+            payment_method: paymentMethod
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showMessage(data.message || 'Не удалось оформить абонемент', 'error');
+          return;
+        }
+        showMessage(data.message || 'Абонемент оформлен', 'success');
+        loadMembershipTab();
+      } catch (err) {
+        console.error(err);
+        showMessage('Ошибка сети при оформлении абонемента', 'error');
       }
     }
 

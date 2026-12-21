@@ -2,6 +2,33 @@ const pool = require('../config/db');
 
 const ALLOWED_CHECK_IN_METHODS = new Set(['qr', 'manual', 'trainer_mark']);
 
+async function resolveStudentId(user) {
+  const userId = user.id ?? user.userId ?? user.student_id;
+
+  const studentResult = await pool.query(
+    `SELECT column_name
+     FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'students'`
+  );
+  const studentCols = new Set(studentResult.rows.map((r) => r.column_name));
+
+  if (studentCols.has('user_id')) {
+    const sRes = await pool.query(
+      'SELECT student_id FROM students WHERE user_id = $1 LIMIT 1',
+      [userId]
+    );
+    if (sRes.rows.length) return sRes.rows[0].student_id;
+  } else if (studentCols.has('email') && user.email) {
+    const sRes = await pool.query(
+      'SELECT student_id FROM students WHERE email = $1 LIMIT 1',
+      [user.email]
+    );
+    if (sRes.rows.length) return sRes.rows[0].student_id;
+  }
+
+  return userId;
+}
+
 async function getSchedules(req, res) {
   try {
     const query = `
@@ -36,6 +63,7 @@ async function getSchedules(req, res) {
 
 async function getMySessions(req, res) {
   try {
+    const studentId = await resolveStudentId(req.user);
     const query = `
       SELECT
         ts.session_id,
@@ -56,7 +84,7 @@ async function getMySessions(req, res) {
       WHERE ts.student_id = $1
       ORDER BY ts.session_date DESC, s.start_time DESC
     `;
-    const result = await pool.query(query, [req.user.userId]);
+    const result = await pool.query(query, [studentId]);
     res.json({ sessions: result.rows });
   } catch (err) {
     console.error('GetMySessions error:', err);
@@ -66,7 +94,7 @@ async function getMySessions(req, res) {
 
 async function bookSession(req, res) {
   const { schedule_id, session_date, check_in_method } = req.body;
-  const studentId = req.user.userId;
+  const studentId = await resolveStudentId(req.user);
 
   if (!schedule_id) {
     return res.status(400).json({ error: 'Не указан schedule_id' });
@@ -133,4 +161,36 @@ async function bookSession(req, res) {
   }
 }
 
-module.exports = { getSchedules, getMySessions, bookSession };
+async function cancelBooking(req, res) {
+  try {
+    const sessionId = Number(req.params.sessionId);
+    if (!sessionId) {
+      return res.status(400).json({ message: 'Некорректный ID записи' });
+    }
+
+    const studentId = await resolveStudentId(req.user);
+
+    const deleted = await pool.query(
+      `DELETE FROM training_sessions
+       WHERE session_id = $1 AND student_id = $2
+       RETURNING session_id`,
+      [sessionId, studentId]
+    );
+
+    if (!deleted.rows.length) {
+      return res.status(404).json({ message: 'Запись не найдена' });
+    }
+
+    return res.json({ message: 'Запись на тренировку отменена' });
+  } catch (err) {
+    console.error('CancelBooking error:', err);
+    return res.status(500).json({ message: 'Ошибка отмены записи', detail: err.message });
+  }
+}
+
+module.exports = {
+  getSchedules,
+  getMySessions,
+  bookSession,
+  cancelBooking,
+};
