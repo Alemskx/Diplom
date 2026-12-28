@@ -20,7 +20,7 @@ for (const candidate of [
       break;
     }
   } catch (_) {
-    // пробуем следующий путь
+  
   }
 }
 

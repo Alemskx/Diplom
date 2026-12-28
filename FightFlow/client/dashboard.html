@@ -65,7 +65,7 @@
       cursor: not-allowed;
     }
 
-    select, input[type="number"], input[type="text"], input[type="date"] {
+    select, input[type="number"], input[type="text"], input[type="date"], input[type="file"] {
       background: #0f172a;
       color: #f8fafc;
       border: 1px solid #334155;
@@ -239,6 +239,34 @@
       color: #94a3b8;
       font-size: 14px;
     }
+
+    a.link {
+      color: #fb923c;
+      text-decoration: none;
+      font-size: 13px;
+    }
+
+    a.link:hover {
+      text-decoration: underline;
+    }
+
+    .tech-photo {
+      width: 100%;
+      max-height: 220px;
+      object-fit: cover;
+      margin-top: 10px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      display: block;
+    }
+
+    .video-player {
+      width: 100%;
+      margin-top: 10px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: #000;
+    }
   </style>
 </head>
 <body>
@@ -258,6 +286,7 @@
       <button class="tab-btn" data-tab="my-sessions">Мои записи</button>
       <button class="tab-btn" data-tab="membership">Абонемент</button>
       <button class="tab-btn" data-tab="support">Поддержка</button>
+      <button class="tab-btn" data-tab="techniques">Техники</button>
       <button class="tab-btn" id="trainer-tab-btn" data-tab="trainer" style="display: none;">
         Кабинет тренера
       </button>
@@ -334,6 +363,48 @@
       </div>
     </section>
 
+    <section id="tab-techniques" class="tab-panel">
+      <h2>База техник</h2>
+
+      <div class="toolbar">
+        <select id="tech-filter-art">
+          <option value="">Все направления</option>
+        </select>
+        <select id="tech-filter-rank">
+          <option value="">Все уровни</option>
+          <option value="Новичок">Новичок</option>
+          <option value="Базовый">Базовый</option>
+          <option value="Средний">Средний</option>
+          <option value="Продвинутый">Продвинутый</option>
+        </select>
+        <input type="text" id="tech-search" placeholder="Поиск по названию или описанию" />
+        <button id="tech-reset-btn" class="btn-secondary">Сбросить</button>
+      </div>
+
+      <form id="technique-form" class="card" style="display: none;">
+        <h3 style="margin-top: 0;">Добавить технику</h3>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px;">
+          <input type="text" id="tech-title" placeholder="Название приёма" required />
+          <select id="tech-art-id" required>
+            <option value="">Выберите направление</option>
+          </select>
+          <input type="text" id="tech-rank" placeholder="Уровень (например, Базовый)" value="Базовый" />
+          <input type="text" id="tech-video" placeholder="Ссылка / путь видео (если без файла)" />
+          <input type="text" id="tech-image" placeholder="Ссылка / путь фото (если без файла)" />
+          <input type="file" id="tech-video-file" accept="video/mp4,video/webm,video/ogg,video/quicktime" title="Видеофайл" />
+          <input type="file" id="tech-image-file" accept="image/jpeg,image/png,image/webp,image/gif" title="Фото техники" />
+        </div>
+        <div style="display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap;">
+          <input type="text" id="tech-desc" placeholder="Краткое описание техники" required style="flex: 1; min-width: 240px;" />
+          <button type="submit" class="btn-primary" id="tech-submit-btn">Добавить</button>
+        </div>
+      </form>
+
+      <div id="techniques-list" class="grid">
+        <p class="empty">Загрузка...</p>
+      </div>
+    </section>
+
     <section id="tab-trainer" class="tab-panel">
       <div class="toolbar" style="justify-content: space-between;">
         <h2 style="margin-bottom: 0;">Кабинет тренера</h2>
@@ -404,8 +475,10 @@
     let currentRole = null;
     let trainerRowsCache = [];
     let adminTicketsCache = [];
+    let martialArtsCache = [];
     const trainerDirtyRows = new Set();
     let trainerSearchTimer = null;
+    let techSearchTimer = null;
 
     function showMessage(text, type = 'success') {
       const box = document.getElementById('alert-box');
@@ -434,6 +507,49 @@
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
+    }
+
+    function safeUrl(raw) {
+      const val = String(raw || '').trim();
+      if (!val) return '';
+      if (/^\/uploads\/[A-Za-z0-9._/-]+$/.test(val) && !val.includes('..')) return val;
+      if (/^https?:\/\//i.test(val)) return val;
+      return '';
+    }
+
+    function getVideoMimeType(url) {
+      const clean = url.split('?')[0].toLowerCase();
+      if (clean.endsWith('.webm')) return 'video/webm';
+      if (clean.endsWith('.ogg')) return 'video/ogg';
+      if (clean.endsWith('.mov')) return 'video/quicktime';
+      return 'video/mp4';
+    }
+
+    function buildImageHtml(rawUrl) {
+      const url = safeUrl(rawUrl);
+      if (!url) return '';
+      return `<img class="tech-photo" src="${escapeHtml(url)}" alt="Фото техники" loading="lazy" />`;
+    }
+
+    function buildVideoHtml(rawUrl) {
+      const url = safeUrl(rawUrl);
+      if (!url) return '';
+
+      const isDirectVideo =
+        url.startsWith('/uploads/') ||
+        /\.(mp4|webm|ogg|mov)(\?.*)?$/i.test(url);
+
+      if (isDirectVideo) {
+        const mime = getVideoMimeType(url);
+        return `
+          <video class="video-player" controls preload="metadata" playsinline>
+            <source src="${escapeHtml(url)}" type="${mime}" />
+            Ваш браузер не поддерживает воспроизведение видео.
+          </video>
+        `;
+      }
+
+      return `<a class="link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Видео разбор</a>`;
     }
 
     function markTrainerRowDirty(sessionId, isDirty) {
@@ -542,6 +658,7 @@
         if (target === 'my-sessions') loadMySessions();
         if (target === 'membership') loadMembershipTab();
         if (target === 'support') loadMyTickets();
+        if (target === 'techniques') loadTechniques();
         if (target === 'trainer') loadTrainerSessions();
         if (target === 'admin') loadAdminSummary();
       });
@@ -572,6 +689,80 @@
       document.getElementById('trainer-search-filter').value = '';
       document.getElementById('trainer-ungraded-only').checked = false;
       loadTrainerSessions();
+    });
+
+    document.getElementById('tech-filter-art')?.addEventListener('change', loadTechniques);
+    document.getElementById('tech-filter-rank')?.addEventListener('change', loadTechniques);
+    document.getElementById('tech-search')?.addEventListener('input', () => {
+      clearTimeout(techSearchTimer);
+      techSearchTimer = setTimeout(loadTechniques, 250);
+    });
+    document.getElementById('tech-reset-btn')?.addEventListener('click', () => {
+      document.getElementById('tech-filter-art').value = '';
+      document.getElementById('tech-filter-rank').value = '';
+      document.getElementById('tech-search').value = '';
+      loadTechniques();
+    });
+
+    document.getElementById('technique-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('tech-submit-btn');
+      const title = document.getElementById('tech-title').value.trim();
+      const martialArtId = Number(document.getElementById('tech-art-id').value);
+      const requiredRank = document.getElementById('tech-rank').value.trim() || 'Базовый';
+      const videoUrl = document.getElementById('tech-video').value.trim();
+      const imageUrl = document.getElementById('tech-image')?.value.trim() || '';
+      const description = document.getElementById('tech-desc').value.trim();
+
+      const videoInput = document.getElementById('tech-video-file');
+      const imageInput = document.getElementById('tech-image-file');
+      const videoFile = videoInput?.files?.[0] || null;
+      const imageFile = imageInput?.files?.[0] || null;
+
+      const formData = new FormData();
+      formData.append('title', title);
+      formData.append('martial_art_id', String(martialArtId));
+      formData.append('required_rank', requiredRank);
+      formData.append('description', description);
+
+      if (videoFile) {
+        formData.append('video', videoFile);
+      } else if (videoUrl) {
+        formData.append('video_url', videoUrl);
+      }
+
+      if (imageFile) {
+        formData.append('image', imageFile);
+      } else if (imageUrl) {
+        formData.append('image_url', imageUrl);
+      }
+
+      btn.disabled = true;
+      try {
+        const res = await fetch('/api/techniques', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+          body: formData
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showMessage(data.error || 'Не удалось добавить технику', 'error');
+          return;
+        }
+        document.getElementById('tech-title').value = '';
+        document.getElementById('tech-video').value = '';
+        if (document.getElementById('tech-image')) document.getElementById('tech-image').value = '';
+        if (videoInput) videoInput.value = '';
+        if (imageInput) imageInput.value = '';
+        document.getElementById('tech-desc').value = '';
+        showMessage('Техника добавлена', 'success');
+        await loadTechniques();
+      } catch (err) {
+        console.error(err);
+        showMessage('Ошибка сети при добавлении техники', 'error');
+      } finally {
+        btn.disabled = false;
+      }
     });
 
     document.getElementById('support-form')?.addEventListener('submit', async (e) => {
@@ -650,6 +841,8 @@
 
         if (currentRole === 'trainer' || currentRole === 'admin') {
           document.getElementById('trainer-tab-btn').style.display = '';
+          const techForm = document.getElementById('technique-form');
+          if (techForm) techForm.style.display = '';
         }
         if (currentRole === 'admin') {
           document.getElementById('admin-tab-btn').style.display = '';
@@ -1020,6 +1213,110 @@
       } catch (err) {
         console.error(err);
         container.innerHTML = '<p class="empty">Ошибка сети при загрузке обращений.</p>';
+      }
+    }
+
+    function populateTechArtsSelects(arts) {
+      if (!Array.isArray(arts) || !arts.length) return;
+      martialArtsCache = arts;
+
+      const filterEl = document.getElementById('tech-filter-art');
+      const formEl = document.getElementById('tech-art-id');
+      const prevFilter = filterEl?.value || '';
+      const prevForm = formEl?.value || '';
+
+      if (filterEl) {
+        filterEl.innerHTML =
+          '<option value="">Все направления</option>' +
+          arts.map((a) => `<option value="${Number(a.martial_art_id)}">${escapeHtml(a.name)}</option>`).join('');
+        filterEl.value = prevFilter;
+      }
+
+      if (formEl) {
+        formEl.innerHTML =
+          '<option value="">Выберите направление</option>' +
+          arts.map((a) => `<option value="${Number(a.martial_art_id)}">${escapeHtml(a.name)}</option>`).join('');
+        formEl.value = prevForm;
+      }
+    }
+
+    async function loadTechniques() {
+      const container = document.getElementById('techniques-list');
+      if (!container) return;
+      container.innerHTML = '<p class="empty">Загрузка...</p>';
+
+      const artId = document.getElementById('tech-filter-art')?.value || '';
+      const rank = document.getElementById('tech-filter-rank')?.value || '';
+      const q = document.getElementById('tech-search')?.value.trim() || '';
+
+      const params = new URLSearchParams();
+      if (artId) params.set('martial_art_id', artId);
+      if (rank) params.set('required_rank', rank);
+      if (q) params.set('q', q);
+
+      try {
+        const res = await fetch(`/api/techniques${params.toString() ? `?${params.toString()}` : ''}`, {
+          headers: authHeaders
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          container.innerHTML = `<p class="empty">${escapeHtml(data.error || 'Ошибка загрузки техник')}</p>`;
+          return;
+        }
+
+        populateTechArtsSelects(data.martialArts || martialArtsCache);
+
+        const items = data.techniques || [];
+        if (!items.length) {
+          container.innerHTML = '<p class="empty">Техники не найдены.</p>';
+          return;
+        }
+
+        const canManage = ['trainer', 'admin'].includes(currentRole);
+        container.innerHTML = items
+          .map((t) => {
+            const id = Number(t.technique_id);
+            return `
+              <div class="card">
+                <h4>${escapeHtml(t.title)}</h4>
+                <p class="meta">
+                  <span class="badge">${escapeHtml(t.martial_art_name || `ID ${t.martial_art_id}`)}</span>
+                  <span class="badge active" style="margin-left: 6px;">${escapeHtml(t.required_rank || 'Базовый')}</span>
+                </p>
+                <p class="meta" style="color: #e2e8f0; margin-top: 10px;">${escapeHtml(t.description)}</p>
+                ${buildImageHtml(t.image_url)}
+                ${buildVideoHtml(t.video_url)}
+                ${canManage ? `
+                  <div style="display: flex; justify-content: flex-end; margin-top: 12px;">
+                    <button class="btn-danger" onclick="deleteTechnique(${id})">Удалить</button>
+                  </div>
+                ` : ''}
+              </div>
+            `;
+          })
+          .join('');
+      } catch (err) {
+        console.error(err);
+        container.innerHTML = '<p class="empty">Ошибка сети при загрузке техник.</p>';
+      }
+    }
+
+    async function deleteTechnique(id) {
+      try {
+        const res = await fetch(`/api/techniques/${id}`, {
+          method: 'DELETE',
+          headers: authHeaders
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showMessage(data.error || 'Не удалось удалить технику', 'error');
+          return;
+        }
+        showMessage('Техника удалена', 'success');
+        await loadTechniques();
+      } catch (err) {
+        console.error(err);
+        showMessage('Ошибка сети при удалении техники', 'error');
       }
     }
 

@@ -10,6 +10,7 @@ const membershipRoutes = require('./src/routes/membershipRoutes');
 const trainerRoutes = require('./src/routes/trainerRoutes');
 const adminRoutes = require('./src/routes/adminRoutes');
 const supportRoutes = require('./src/routes/supportRoutes');
+const techniqueRoutes = require('./src/routes/techniqueRoutes');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -18,10 +19,10 @@ app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// статика фронтенда
+// Статика фронтенда и локальных видео
 app.use(express.static(path.join(__dirname, '../client')));
+app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 
-// проверка базы
 app.get('/api/health', async (req, res) => {
   try {
     const result = await pool.query('SELECT NOW() AS server_time');
@@ -46,6 +47,7 @@ app.use('/api/memberships', membershipRoutes);
 app.use('/api/trainer', trainerRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/support', supportRoutes);
+app.use('/api/techniques', techniqueRoutes);
 
 app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, '../client/index.html'));
